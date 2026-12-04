@@ -18,6 +18,21 @@ Aparece una emisora nueva llamada **Radio ESP** con dos listas:
 
 ---
 
+## 🎬 Así se ve
+
+![Cambiando de canción y de emisora en la rueda de radio](docs/demo.gif)
+
+| Radios | Mi música |
+|---|---|
+| ![Chocolate FM en la rueda](docs/radio_chocolatefm.jpg) | ![Melendi en la rueda](docs/mimusica_melendi.jpg) |
+| ![LOS40 Dance en la rueda](docs/radio_los40dance.jpg) | ![Estopa en la rueda](docs/mimusica_estopa.jpg) |
+
+📹 **[Ver el vídeo completo (1:53)](https://github.com/remusito/GTA6Radio/releases/download/v1.0/RadioESP_GTA6_demo.mp4)**
+
+Debajo de los logos sale lo que está sonando: el nombre de la emisora o el de tu canción.
+
+---
+
 ## ✅ Lo que necesitas
 
 1. Una **PS5 con jailbreak** que pueda lanzar payloads (`.elf`), por ejemplo con **pldmgr** o un cargador en el puerto 9021.
