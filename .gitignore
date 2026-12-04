@@ -2,3 +2,7 @@
 *.o
 *.d
 icon.png
+*.mp3
+*.flac
+*.wav
+*.ogg

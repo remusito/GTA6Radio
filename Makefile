@@ -1,11 +1,11 @@
 SDK     ?= $(PS5_PAYLOAD_SDK)
 ifeq ($(SDK),)
-SDK     := /home/sam/PS5_PayloadSDK
+SDK     := $(HOME)/ps5-payload-sdk
 endif
 CC      := $(SDK)/bin/prospero-clang
 CFLAGS  := -target x86_64-sie-ps5 -O2 -Wall -Wextra -Wno-unused-parameter
 
-OUT     := gta6fm.elf
+OUT     := GTA6Radio.elf
 
 .PHONY: all clean
 

@@ -122,6 +122,11 @@ static void drain_service_log(void) {
 
 // ---------------- settings + playlist ----------------
 static int g_shuffle = 1, g_volume = 35, g_mode_car = 1;
+// D-pad station switching (bitmask of PAD0_HELD). Defaults: Up = next, Down = prev.
+static uint32_t g_btn_next = 0x1000, g_btn_prev = 0x4000, g_btn_list = 0x8080, g_btn_reload = 0x8001;
+// Two lists: 0 = internet radio stations, 1 = local music
+static int g_list;
+static int g_padlog;
 static int g_user_pause;
 static void load_settings(void) {
     FILE *f = fopen(DIR_ "/radio.txt", "r");
@@ -146,6 +151,12 @@ static void load_settings(void) {
         else if (!strncmp(l, "volume=", 7)) g_volume = atoi(l + 7);
         else if (!strncmp(l, "mode=", 5)) g_mode_car = strncmp(l + 5, "always", 6) != 0;
         else if (!strncmp(l, "autostart=", 10)) (void)0; /* GTA6-FM always autoplays */
+        else if (!strncmp(l, "btn_next=", 9)) g_btn_next = (uint32_t)strtoul(l + 9, NULL, 0);
+        else if (!strncmp(l, "btn_prev=", 9)) g_btn_prev = (uint32_t)strtoul(l + 9, NULL, 0);
+        else if (!strncmp(l, "padlog=", 7)) g_padlog = atoi(l + 7) != 0;
+        else if (!strncmp(l, "btn_list=", 9)) g_btn_list = (uint32_t)strtoul(l + 9, NULL, 0);
+        else if (!strncmp(l, "btn_reload=", 11)) g_btn_reload = (uint32_t)strtoul(l + 11, NULL, 0);
+        else if (!strncmp(l, "lista=", 6)) g_list = !strncmp(l + 6, "musica", 6);
     }
     fclose(f);
 }
@@ -228,7 +239,7 @@ static const char *title_of(const char *p, char *out, size_t n) {
 }
 
 // ---------------- commands ----------------
-enum { C_NONE, C_NEXT, C_PREV, C_STOP };
+enum { C_NONE, C_NEXT, C_PREV, C_STOP, C_LIST, C_RELOAD };
 static int g_paused;
 static int g_auto_pause;
 static int g_custom_active;
@@ -273,10 +284,50 @@ static void apply_mode(void) {
     apply_pause();
 }
 static double g_readd_t;
+static double g_alive_t;
+static int g_dead_n;
+static double g_padpoll;
+static uint32_t g_pad_prev;
+static int g_pad_sw;
+static int pressed(uint32_t h, uint32_t mask) {
+    return mask && (h & mask) == mask && (g_pad_prev & mask) != mask;
+}
+static int poll_pad(void) {
+    double t = now_s();
+    if (t - g_padpoll < 0.03) return C_NONE;
+    g_padpoll = t;
+    uint32_t h;
+    if (game_read_pad(&h)) return C_NONE;
+    if (g_padlog && h != g_pad_prev) L("pad: 0x%08x", h);
+    int r = C_NONE;
+    if (g_custom_active) {
+        /* R1+Left (0x8008) removed: it is the radio wheel's own scroll combo */
+        if (pressed(h, g_btn_reload)) r = C_RELOAD;
+        else if (pressed(h, g_btn_list)) r = C_LIST;
+        else if (pressed(h, g_btn_next)) r = C_NEXT;
+        else if (pressed(h, g_btn_prev)) r = C_PREV;
+    }
+    g_pad_prev = h;
+    if (r != C_NONE) g_pad_sw = 1;
+    return r;
+}
 static int poll_game(void) {
     double t = now_s();
+    if (g_game_ok) { int p = poll_pad(); if (p != C_NONE) return p; }
     if (t - g_gpoll < 0.25) return C_NONE;
     g_gpoll = t;
+    /* auto-stop: if GTA VI is gone for 2 checks in a row (~6 s), quit cleanly */
+    if (g_game_ok && t - g_alive_t >= 3.0) {
+        g_alive_t = t;
+        pid_t p = game_find_gta();
+        if (p != game_get_pid()) {
+            if (++g_dead_n >= 2) {
+                L("game: GTA VI closed (pid now %d), stopping", (int)p);
+                g_game_ok = 0;   /* process is gone: skip cave cleanup */
+                return C_STOP;
+            }
+        } else g_dead_n = 0;
+    }
     if (g_game_ok && t - g_vpoll >= 0.25) {
         g_vpoll = t;
         int v = game_in_vehicle();
@@ -286,15 +337,12 @@ static int poll_game(void) {
     apply_mode();
     if (g_custom_active && !was_custom) {
         L("Custom station selected -> resume");
-        notify("Custom radio playing");
+        notify("Radio ESP by remusito");
     } else if (!g_custom_active && was_custom) {
         L("Custom station deselected -> pause");
     }
     if (g_game_ok && g_custom_active) {
         game_update_name(g_title);
-        int pad = game_poll_pad();
-        if (pad == 1) return C_NEXT;
-        if (pad == -1) return C_PREV;
     }
     if (g_game_ok && t - g_readd_t >= 10.0) {
         g_readd_t = t;
@@ -321,6 +369,8 @@ static int do_cmd(const char *c) {
     if (!strncmp(c, "next", 4)) return C_NEXT;
     if (!strncmp(c, "prev", 4)) return C_PREV;
     if (!strncmp(c, "stop", 4)) return C_STOP;
+    if (!strncmp(c, "lista", 5)) return C_LIST;
+    if (!strncmp(c, "reload", 6)) return C_RELOAD;
     if (!strncmp(c, "pause", 5)) { g_user_pause = 1; apply_pause(); notify("paused"); }
     else if (!strncmp(c, "resume", 6)) {
         g_user_pause = 0; g_auto_pause = 0; g_mode_car = 0;
@@ -402,6 +452,36 @@ static int poll_cmd(void) {
     fclose(f);
     unlink(DIR_ "/cmd.txt");
     return do_cmd(c);
+}
+
+// ---- playlist (re)build: music folder + USB + stations.txt, sorted, optional shuffle ----
+static void build_playlist(void) {
+    for (int j = 0; j < g_nt; j++) free(g_tracks[j]);
+    g_nt = 0;
+    scan(DIR_);
+    for (int u = 0; u < 8; u++) { char p[32]; snprintf(p, sizeof p, "/mnt/usb%d/radio", u); scan(p); }
+    load_stations();
+    if (!g_nt) return;
+    qsort(g_tracks, g_nt, sizeof g_tracks[0], cmp);
+    if (g_shuffle) {
+        static int seeded;
+        if (!seeded) { srand((unsigned)time(NULL)); seeded = 1; }
+        for (int i = g_nt - 1; i > 0; i--) { int j = rand() % (i + 1); char *x = g_tracks[i]; g_tracks[i] = g_tracks[j]; g_tracks[j] = x; }
+    }
+}
+
+// ---- two lists (radio / music) ----
+static const char *const LIST_NAME[2] = { "Radios", "Mi musica" };
+static int track_list(int j) { return vr_is_stream(url_of(g_tracks[j])) ? 0 : 1; }
+static int list_count(int l) { int n = 0; for (int j = 0; j < g_nt; j++) if (track_list(j) == l) n++; return n; }
+static int list_pos(int i) { int n = 0; for (int j = 0; j <= i; j++) if (track_list(j) == track_list(i)) n++; return n; }
+/* next index in direction dir (+1/-1) that belongs to list l; falls back to plain step */
+static int list_step(int i, int dir, int l) {
+    for (int k = 1; k <= g_nt; k++) {
+        int j = ((i + dir * k) % g_nt + g_nt) % g_nt;
+        if (track_list(j) == l) return j;
+    }
+    return ((i + dir) % g_nt + g_nt) % g_nt;
 }
 
 static int wait_room(void) {
@@ -542,8 +622,8 @@ int main(void) {
     mkdir(DIR_, 0777);
     g_log = fopen(DIR_ "/radio.log", "w");
     g_start_time = now_s();
-    L("GTA6-FM v2.0");
-    notify("GTA6-FM loaded — waiting for GTA VI");
+    L("GTA6Radio v2.2-esp by remusito");
+    notify("Radio ESP by remusito: esperando a GTA VI");
 
     int lock = socket(AF_INET, SOCK_DGRAM, 0);
     struct sockaddr_in la;
@@ -551,7 +631,7 @@ int main(void) {
     la.sin_family = AF_INET;
     la.sin_port = htons(LOCK_PORT);
     la.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    if (lock < 0 || bind(lock, (struct sockaddr *)&la, sizeof la)) { notify("radio already running"); return 1; }
+    if (lock < 0 || bind(lock, (struct sockaddr *)&la, sizeof la)) { notify("Radio ESP ya esta en marcha"); return 1; }
 
     g_logsock = socket(AF_INET, SOCK_DGRAM, 0);
     la.sin_port = htons(9119);
@@ -566,15 +646,9 @@ int main(void) {
     if (bind(g_ctl, (struct sockaddr *)&ca, sizeof ca)) { L("control port 9112 busy: cmd.txt only"); close(g_ctl); g_ctl = -1; }
 
     load_settings();
-    scan(DIR_);
-    for (int u = 0; u < 8; u++) { char p[32]; snprintf(p, sizeof p, "/mnt/usb%d/radio", u); scan(p); }
-    load_stations();
+    L("pad: next=0x%x prev=0x%x list=0x%x reload=0x%x padlog=%d", g_btn_next, g_btn_prev, g_btn_list, g_btn_reload, g_padlog);
+    build_playlist();
     if (!g_nt) { notify("no music or stations found in " DIR_); return 1; }
-    qsort(g_tracks, g_nt, sizeof g_tracks[0], cmp);
-    if (g_shuffle) {
-        srand((unsigned)time(NULL));
-        for (int i = g_nt - 1; i > 0; i--) { int j = rand() % (i + 1); char *x = g_tracks[i]; g_tracks[i] = g_tracks[j]; g_tracks[j] = x; }
-    }
     { int ns = 0; for (int j = 0; j < g_nt; j++) if (vr_is_stream(url_of(g_tracks[j]))) ns++;
       L("%d tracks (%d local, %d stations), shuffle %d, volume %d",
         g_nt, g_nt - ns, ns, g_shuffle, g_volume);
@@ -606,10 +680,10 @@ int main(void) {
         if (co & 1) L("game: coexistence — VI-Patch detected, reusing caves");
         if (co & 2) L("game: coexistence — MVFG detected, clone relocated, caves skipped");
         L("game: radio wheel + caves installed");
-        notify(co ? "FM injected (coexist)" : "FM injected");
+        notify("Radio ESP by remusito lista");
     } else {
         L("game: caves failed, playing without auto-switch");
-        notify("FM injected");
+        notify("Radio ESP by remusito lista");
     }
 
     g_sock = socket(AF_INET, SOCK_DGRAM, 0);
@@ -624,20 +698,57 @@ int main(void) {
     L("BEGIN sent with game pid %d", (int)game_get_pid());
     apply_mode();
 
-    int i = 0;
+    int cnt[2] = { list_count(0), list_count(1) };
+    if (!cnt[g_list]) g_list ^= 1;
+    int pos[2] = { list_step(g_nt - 1, 1, 0), list_step(g_nt - 1, 1, 1) };
+    int i = pos[g_list];
+    int list_sw = 0;
+    L("lists: %d radios, %d music, starting in \"%s\"", cnt[0], cnt[1], LIST_NAME[g_list]);
     for (;;) {
         g_cur = i;
         const char *turl = url_of(g_tracks[i]);
         title_of(g_tracks[i], g_title, sizeof g_title);
+        if (list_sw) { list_sw = 0; g_pad_sw = 0;
+            notify("%s: %s  (%d/%d)", LIST_NAME[g_list], g_title, list_pos(i), cnt[g_list]); }
+        else if (g_pad_sw) { g_pad_sw = 0; notify("%s  (%d/%d)", g_title, list_pos(i), cnt[g_list]); }
         int c = vr_is_stream(turl) ? play_stream(turl) : play(turl);
         if (c == C_STOP) break;
+        if (c == C_RELOAD) {
+            char keep[512];
+            snprintf(keep, sizeof keep, "%s", g_tracks[i]);
+            int lst = g_list;
+            load_settings();                 /* buttons / volume / shuffle may have changed */
+            g_list = lst;
+            set_volume(g_volume);
+            build_playlist();
+            if (!g_nt) { notify("Recarga: no hay nada en " DIR_); break; }
+            cnt[0] = list_count(0); cnt[1] = list_count(1);
+            if (!cnt[g_list]) g_list ^= 1;
+            pos[0] = list_step(g_nt - 1, 1, 0); pos[1] = list_step(g_nt - 1, 1, 1);
+            i = pos[g_list];
+            for (int j = 0; j < g_nt; j++) if (!strcmp(g_tracks[j], keep)) { i = j; break; }
+            pos[g_list] = i;
+            L("reload: %d radios, %d music", cnt[0], cnt[1]);
+            notify("Recargado: %d canciones, %d radios", cnt[1], cnt[0]);
+            continue;
+        }
+        if (c == C_LIST) {
+            if (!cnt[!g_list]) { notify("%s: no hay nada", LIST_NAME[!g_list]); continue; }
+            pkt(8, NULL, 0);
+            pos[g_list] = i;
+            g_list ^= 1;
+            i = pos[g_list];
+            list_sw = 1;
+            L("list -> %s", LIST_NAME[g_list]);
+            continue;
+        }
         if (c == C_NEXT || c == C_PREV) pkt(8, NULL, 0);
-        i = c == C_PREV ? (i + g_nt - 1) % g_nt : (i + 1) % g_nt;
+        i = list_step(i, c == C_PREV ? -1 : 1, g_list);
     }
     pkt(8, NULL, 0);
     pkt(3, NULL, 0);
     if (g_game_ok) game_cleanup_caves();
-    notify("radio stopped");
+    notify("Radio ESP parada");
     drain_service_log();
     return 0;
 }

@@ -1,0 +1,26 @@
+# Ajustes de Radio ESP (GTA6Radio)
+# Las lineas que empiezan por # son comentarios y no hacen nada.
+
+# car = solo suena dentro de vehiculos / always = suena siempre
+mode=car
+# 1 = orden aleatorio / 0 = en orden
+shuffle=1
+# volumen de 0 a 100
+volume=35
+autostart=0
+
+# Lista con la que arranca: radio o musica
+lista=radio
+
+# --- Botones (manteniendo la cruceta IZQUIERDA, con Radio ESP seleccionada) ---
+# 0x8010 = izquierda + triangulo -> siguiente
+btn_next=0x8010
+# 0x8020 = izquierda + circulo   -> anterior
+btn_prev=0x8020
+# 0x8080 = izquierda + cuadrado  -> cambiar entre Radios y Mi musica
+btn_list=0x8080
+# 0x8001 = izquierda + L2        -> recargar canciones y emisoras
+btn_reload=0x8001
+
+# padlog=1 apunta en radio.log los botones que pulsas (solo para diagnosticar)
+padlog=0

@@ -1,0 +1,17 @@
+# GTA6-FM - Emisoras espanolas (comprobadas 2026-12-04: http, MP3, sin redireccion)
+# Formato: Nombre=http://url
+LOS40=http://25533.live.streamtheworld.com:80/LOS40_SC
+LOS40 Classic=http://22653.live.streamtheworld.com:80/LOS40_CLASSIC_SC
+LOS40 Dance=http://29103.live.streamtheworld.com:80/LOS40_DANCE_SC
+LOS40 Urban=http://25483.live.streamtheworld.com:80/LOS40_URBAN_SC
+Cadena Dial=http://29103.live.streamtheworld.com:80/CADENADIAL_SC
+Cadena 100=http://cadena100-streamers-mp3.flumotion.com/cope/cadena100.mp3
+Rock FM=http://rockfm-cope-rrcast.flumotion.com/cope/rockfm.mp3
+M80 Radio=http://25443.live.streamtheworld.com:80/M80RADIO_SC
+Radiole=http://23603.live.streamtheworld.com:80/RADIOLE_SC
+MegaStar FM=http://flucast-rb02-01.flumotion.com/cope/megastar.mp3
+Loca FM=http://s3.we4stream.com:8045/live
+Chocolate FM=http://streaming5.elitecomunicacion.es:8082/live.mp3
+Decada FM=http://streaming5.elitecomunicacion.es:8230/;
+Cafe Mambo Ibiza=http://streamer.radio.co/sd7b28e5f3/listen
+Cadena SER=http://22543.live.streamtheworld.com:80/CADENASER_SC

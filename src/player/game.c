@@ -416,7 +416,8 @@ static void game_ui_entry(void) {
     L("game_ui: fd094486 not found in table");
 }
 
-// ---- Name capture cave: writes "Custom" into the game's text object ----
+// ---- Name capture cave: writes the station name into the game's text object ----
+#define STATION_NAME "Radio ESP"
 
 static void game_cap_install(void) {
     if (!g_cr3) return;
@@ -497,12 +498,13 @@ static void game_cap_poll(void) {
 
     if (vt != g_base + 0xA7B7D20u - 0x400000u) { L("game_cap: unexpected vtable: not written"); return; }
     g_cap_tobj = obj;
-    if (!strncmp(old, "Custom", 7)) { L("game_cap: already \"Custom\""); return; }
+    if (!strncmp(old, STATION_NAME, sizeof STATION_NAME)) { L("game_cap: already \"%s\"", STATION_NAME); return; }
     if (n < 7) { L("game_cap: text too short (%u)", (unsigned)n); return; }
 
-    static const char nw[7] = { 'C', 'u', 's', 't', 'o', 'm', 0 };
-    int r = wr(str, nw, 7);
-    L("game_cap: wrote \"Custom\" rc %d", r);
+    /* use our name if the original string has room for it, else the classic 6-letter one */
+    const char *nm = n + 1 >= sizeof STATION_NAME ? STATION_NAME : "Custom";
+    int r = wr(str, nm, strlen(nm) + 1);
+    L("game_cap: wrote \"%s\" rc %d", nm, r);
 }
 
 // BSS buffer for persistent name text (survives game text refreshes)
@@ -522,7 +524,7 @@ void game_update_name(const char *title) {
     if (rd(g_cap_tobj, &vt, 8) || rd(g_cap_tobj + 8, &str, 8) || !str) return;
     if (vt != g_base + 0xA7B7D20u - 0x400000u) return;
 
-    const char *text = (title && title[0]) ? title : "Custom";
+    const char *text = (title && title[0]) ? title : STATION_NAME;
     size_t tl = strlen(text);
     if (tl > 30) tl = 30;
     char buf[32]; memcpy(buf, text, tl); buf[tl] = 0;
@@ -717,6 +719,12 @@ int game_poll_pad(void) {
     if (nx && !was_nx) return 1;
     if (pv && !was_pv) return -1;
     return 0;
+}
+
+// ---- raw pad read (held-button bitmask), 0 on success ----
+int game_read_pad(uint32_t *held) {
+    if (g_pid < 0) return -1;
+    return rd(g_base + PAD0_HELD, held, 4) ? -1 : 0;
 }
 
 // ---- Re-add detection: returns 1 if Custom was removed from the list ----
